@@ -27,7 +27,7 @@
   .search{margin-left:auto;position:relative;flex:1;min-width:200px;max-width:420px}
   .search input{
     width:100%;padding:12px 16px 12px 42px;border-radius:999px;border:1px solid var(--line);
-    background:var(--bg2);color:var(--text);font-size:15px;outline:none;transition:border .2s, box-shadow .2s;
+    background:var(--bg2);color:var(--text);font-size:16px;outline:none;transition:border .2s, box-shadow .2s;
   }
   .search input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(108,140,255,.22)}
   .search .ico{position:absolute;left:15px;top:50%;transform:translateY(-50%);opacity:.65;font-size:16px}
@@ -36,7 +36,7 @@
   .stat b{color:var(--text);font-size:15px}
   .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px;align-items:center}
   .chip{
-    border:1px solid var(--line);background:var(--bg2);color:var(--muted);
+    min-height:40px;border:1px solid var(--line);background:var(--bg2);color:var(--muted);
     padding:7px 14px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer;transition:all .15s;
   }
   .chip:hover{color:var(--text);border-color:var(--accent)}
@@ -56,7 +56,7 @@
     display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
   .note .meta{margin-top:auto;display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:12px;padding-top:8px;border-top:1px dashed var(--line)}
   .pinBtn{
-    position:absolute;top:10px;right:10px;width:34px;height:34px;border-radius:50%;
+    position:absolute;top:8px;right:8px;width:40px;height:40px;border-radius:50%;
     border:1px solid var(--line);background:rgba(15,17,23,.55);color:var(--muted);
     font-size:15px;cursor:pointer;transition:all .15s;line-height:1;
   }
@@ -101,7 +101,7 @@
   .editorBar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border-top:1px solid var(--line);padding-top:14px;margin-top:6px}
   .labels{display:flex;gap:8px;align-items:center}
   .labels .lbl{font-size:12px;color:var(--muted);font-weight:700;margin-right:2px}
-  .swatch{width:26px;height:26px;border-radius:50%;cursor:pointer;border:2px solid transparent;transition:transform .12s,border .12s}
+  .swatch{width:34px;height:34px;border-radius:50%;cursor:pointer;border:2px solid transparent;transition:transform .12s,border .12s}
   .swatch:hover{transform:scale(1.15)}
   .swatch.sel{border-color:#fff;transform:scale(1.12)}
   .wordcount{color:var(--muted);font-size:12.5px;margin-left:auto}
@@ -115,7 +115,7 @@
   .toast{
     position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(16px);z-index:40;
     background:#222839;border:1px solid var(--line);color:var(--text);padding:11px 20px;border-radius:999px;
-    font-size:14px;font-weight:700;opacity:0;pointer-events:none;transition:all .25s;box-shadow:var(--shadow);white-space:nowrap;
+    font-size:14px;font-weight:700;opacity:0;pointer-events:none;transition:all .25s;box-shadow:var(--shadow);max-width:92vw;text-align:center;
   }
   .toast.show{opacity:1;transform:translateX(-50%)}
   @media(max-width:560px){
@@ -187,11 +187,28 @@ let query = '';
 let filter = 'all';           // 'all' | 'pinned' | label id
 let editingId = null;         // null = creating
 let editingLabel = 'none';
+let editorSnapshot = '';
 
 function load(){
   try{
     const raw = localStorage.getItem(STORE_KEY);
-    if(raw){ const arr = JSON.parse(raw); if(Array.isArray(arr)) return arr; }
+    if(raw){ const arr = JSON.parse(raw);
+      if(Array.isArray(arr)){
+        const seen = new Set();
+        return arr.filter(n => n && (typeof n.title === 'string' || typeof n.body === 'string')).map(n => {
+          let id = (typeof n.id === 'string' && n.id) ? n.id : uid();
+          if(seen.has(id)) id = uid();
+          seen.add(id);
+          const now = Date.now();
+          return { id, title: typeof n.title === 'string' ? n.title : '',
+            body: typeof n.body === 'string' ? n.body : '',
+            label: LABELS.some(l => l.id === n.label) ? n.label : 'none',
+            pinned: !!n.pinned,
+            created: isFinite(n.created) ? n.created : now,
+            updated: isFinite(n.updated) ? n.updated : now };
+        });
+      }
+    }
   }catch(e){}
   const now = Date.now();
   return [
@@ -204,7 +221,8 @@ function load(){
   ];
 }
 function save(){
-  try{ localStorage.setItem(STORE_KEY, JSON.stringify(notes)); }catch(e){}
+  try{ localStorage.setItem(STORE_KEY, JSON.stringify(notes)); return true; }
+  catch(e){ toast('⚠️ Could not save on this device (storage full or blocked)'); return false; }
 }
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
 
@@ -285,6 +303,7 @@ function noteCard(n){
 }
 
 function render(){
+  if(filter !== 'all' && filter !== 'pinned' && !notes.some(n => n.label === filter)) filter = 'all';
   renderStats();
   renderFilters();
   const list = visibleNotes();
@@ -355,10 +374,16 @@ function openEditor(id){
   $('saveBtn').textContent = n ? '💾 Save Changes' : '💾 Save Note';
   renderSwatches();
   updateWordCount();
+  editorSnapshot = JSON.stringify([$('edTitle').value, $('edBody').value, editingLabel]);
   $('overlay').classList.add('open');
   setTimeout(() => (n ? $('edBody') : $('edTitle')).focus(), 60);
 }
-function closeEditor(){ $('overlay').classList.remove('open'); editingId = null; }
+function closeEditor(force){
+  if(!force && $('overlay').classList.contains('open') &&
+     JSON.stringify([$('edTitle').value, $('edBody').value, editingLabel]) !== editorSnapshot &&
+     !confirm('Discard unsaved changes to this note?')) return;
+  $('overlay').classList.remove('open'); editingId = null;
+}
 
 function saveNote(){
   const title = $('edTitle').value.trim();
@@ -367,20 +392,22 @@ function saveNote(){
   const now = Date.now();
   if(editingId){
     const n = notes.find(x => x.id === editingId);
-    if(n){ n.title = title; n.body = body; n.label = editingLabel; n.updated = now; }
+    if(!n){ toast('⚠️ This note no longer exists'); closeEditor(true); render(); return; }
+    n.title = title; n.body = body; n.label = editingLabel; n.updated = now;
     toast('✅ Note saved');
   }else{
     notes.unshift({ id:uid(), title, body, label:editingLabel, pinned:false, created:now, updated:now });
     toast('✅ Note created');
   }
-  save(); closeEditor(); render();
+  const ok = save(); closeEditor(true); render();
+  if(!ok) toast('⚠️ Note kept for this session only — storage is full or blocked');
 }
 function deleteNote(){
   if(!editingId) return;
   const n = notes.find(x => x.id === editingId);
   if(!confirm('Delete "' + ((n && n.title) || 'Untitled') + '"? This cannot be undone.')) return;
   notes = notes.filter(x => x.id !== editingId);
-  save(); closeEditor(); render();
+  save(); closeEditor(true); render();
   toast('🗑 Note deleted');
 }
 
@@ -388,7 +415,7 @@ function deleteNote(){
 $('newBtn').onclick = () => openEditor(null);
 $('saveBtn').onclick = saveNote;
 $('deleteBtn').onclick = deleteNote;
-$('cancelBtn').onclick = closeEditor;
+$('cancelBtn').onclick = () => closeEditor();
 $('overlay').addEventListener('click', e => { if(e.target === $('overlay')) closeEditor(); });
 $('edTitle').addEventListener('input', updateWordCount);
 $('edBody').addEventListener('input', updateWordCount);
