@@ -319,12 +319,14 @@ function render(){
   const pinned = list.filter(n => n.pinned);
   const rest = list.filter(n => !n.pinned);
   let html = '';
-  if(pinned.length && filter !== 'pinned'){
-    html += '<h2 class="section">📌 Pinned</h2><div class="grid">' + pinned.map(noteCard).join('') + '</div>';
-    if(rest.length) html += '<h2 class="section">All notes</h2>';
-  }
-  if(rest.length || !pinned.length){
-    html += '<div class="grid">' + (pinned.length && filter !== 'pinned' ? rest : list).map(noteCard).join('') + '</div>';
+  if(filter === 'pinned'){
+    html = '<div class="grid">' + pinned.map(noteCard).join('') + '</div>';
+  } else {
+    if(pinned.length){
+      html += '<h2 class="section">📌 Pinned</h2><div class="grid">' + pinned.map(noteCard).join('') + '</div>';
+      if(rest.length) html += '<h2 class="section">All notes</h2>';
+    }
+    if(rest.length) html += '<div class="grid">' + rest.map(noteCard).join('') + '</div>';
   }
   box.innerHTML = html;
 
