@@ -157,6 +157,7 @@
     </div>
     <div class="actions">
       <button class="btn danger" id="deleteBtn">🗑 Delete</button>
+      <button class="btn" id="copyBtn" type="button">📋 Copy</button>
       <button class="btn" id="cancelBtn">Cancel</button>
       <button class="btn primary" id="saveBtn">💾 Save Note</button>
     </div>
@@ -189,9 +190,11 @@ let editingId = null;         // null = creating
 let editingLabel = 'none';
 let editorSnapshot = '';
 
+let seedNeedsSave = false;
 function load(){
   try{
     const raw = localStorage.getItem(STORE_KEY);
+    if(!raw) seedNeedsSave = true;
     if(raw){ const arr = JSON.parse(raw);
       if(Array.isArray(arr)){
         const seen = new Set();
@@ -200,12 +203,14 @@ function load(){
           if(seen.has(id)) id = uid();
           seen.add(id);
           const now = Date.now();
-          return { id, title: typeof n.title === 'string' ? n.title : '',
-            body: typeof n.body === 'string' ? n.body : '',
+          const okTs = v => (isFinite(v) && v > 0 && v < 4102444800000) ? v : now;
+          const created = okTs(n.created);
+          return { id, title: typeof n.title === 'string' ? n.title.slice(0, 120) : '',
+            body: typeof n.body === 'string' ? n.body.slice(0, 20000) : '',
             label: LABELS.some(l => l.id === n.label) ? n.label : 'none',
             pinned: !!n.pinned,
-            created: isFinite(n.created) ? n.created : now,
-            updated: isFinite(n.updated) ? n.updated : now };
+            created,
+            updated: Math.max(created, okTs(n.updated)) };
         });
       }
     }
@@ -293,7 +298,7 @@ function renderFilters(){
 function noteCard(n){
   const lab = labelById(n.label);
   const words = wordCount(n.body);
-  return '<article class="note" data-id="' + n.id + '" style="--label:' + lab.color + '">' +
+  return '<article class="note" data-id="' + n.id + '" tabindex="0" role="button" aria-label="Open note ' + esc(n.title || 'Untitled') + '" style="--label:' + lab.color + '">' +
     '<button class="pinBtn' + (n.pinned ? ' pinned' : '') + '" data-pin="' + n.id + '" title="' + (n.pinned ? 'Unpin' : 'Pin') + ' note" aria-label="' + (n.pinned ? 'Unpin' : 'Pin') + '">📌</button>' +
     '<h3>' + esc(n.title || 'Untitled') + '</h3>' +
     (n.body ? '<p>' + esc(n.body) + '</p>' : '<p style="color:var(--muted)">No text</p>') +
@@ -332,6 +337,7 @@ function render(){
 
   box.querySelectorAll('.note').forEach(card => {
     card.onclick = () => openEditor(card.dataset.id);
+    card.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); openEditor(card.dataset.id); } };
   });
   box.querySelectorAll('[data-pin]').forEach(btn => {
     btn.onclick = e => {
@@ -417,6 +423,12 @@ function deleteNote(){
 $('newBtn').onclick = () => openEditor(null);
 $('saveBtn').onclick = saveNote;
 $('deleteBtn').onclick = deleteNote;
+$('copyBtn').onclick = async () => {
+  const text = ($('edTitle').value.trim() ? $('edTitle').value.trim() + '\n\n' : '') + $('edBody').value.trim();
+  if(!text){ toast('Nothing to copy yet'); return; }
+  try{ await navigator.clipboard.writeText(text); toast('📋 Note copied'); }
+  catch(e){ toast('⚠️ Copy not available here'); }
+};
 $('cancelBtn').onclick = () => closeEditor();
 $('overlay').addEventListener('click', e => { if(e.target === $('overlay')) closeEditor(); });
 $('edTitle').addEventListener('input', updateWordCount);
@@ -432,7 +444,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-save();   // persist seed notes on first run
+if(seedNeedsSave) save();   // persist seed notes only on first run; never overwrite unreadable stored data
 render();
 </script>
 </body>
